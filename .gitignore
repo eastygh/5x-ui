@@ -27,6 +27,9 @@ node_modules/
 # Ignore compiled binaries
 main
 
+# Custom build of xray-core
+/xray-builds
+
 # Ignore OS specific files
 .DS_Store
 Thumbs.db

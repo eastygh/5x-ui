@@ -844,8 +844,9 @@ export class LanguageManager {
     if (lang) return lang;
 
     if (window.navigator) {
-      const nav = window.navigator as Navigator & { userLanguage?: string };
-      lang = nav.language || nav.userLanguage || '';
+      lang = 'en-US';
+      // const nav = window.navigator as Navigator & { userLanguage?: string };
+      // lang = nav.language || nav.userLanguage || '';
 
       const simularLangs: [string, string][] = [
         ['ar', LanguageManager.supportedLanguages[0].value],

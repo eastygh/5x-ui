@@ -31,10 +31,11 @@ RUN go build -ldflags "-w -s" -o build/x-ui main.go
 RUN ./DockerInit.sh "$TARGETARCH"
 
 # ========================================================
-# Stage: Final Image of 3x-ui
+# Stage: Final Image of 5x-ui
 # ========================================================
 FROM alpine
-ENV TZ=Asia/Tehran
+LABEL org.opencontainers.image.source https://github.com/eastygh/5x-ui
+ENV TZ=Europe/Moscow
 WORKDIR /app
 
 RUN apk add --no-cache --update \
@@ -49,7 +50,6 @@ COPY --from=builder /app/build/ /app/
 COPY --from=builder /app/DockerEntrypoint.sh /app/
 COPY --from=builder /app/x-ui.sh /usr/bin/x-ui
 COPY --from=builder /app/internal/web/translation /app/internal/web/translation
-
 
 # Configure fail2ban
 RUN rm -f /etc/fail2ban/jail.d/alpine-ssh.conf \
