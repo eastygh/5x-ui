@@ -2,8 +2,10 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button, Divider, Form, Input, message, Modal, Select, Tabs, Tag } from 'antd';
 import { LoginOutlined, SaveOutlined } from '@ant-design/icons';
+import { FormProvider, useForm, useWatch } from 'react-hook-form';
 
 import { HttpUtil } from '@/utils';
+import { FormField } from '@/components/form/rhf';
 import './NordModal.css';
 
 interface NordModalProps {
@@ -11,7 +13,12 @@ interface NordModalProps {
   templateSettings: { outbounds?: { tag?: string }[] } | null;
   onClose: () => void;
   onAddOutbound: (outbound: Record<string, unknown>) => void;
-  onResetOutbound: (payload: { index: number; outbound: Record<string, unknown>; oldTag?: string; newTag: string }) => void;
+  onResetOutbound: (payload: {
+    index: number;
+    outbound: Record<string, unknown>;
+    oldTag?: string;
+    newTag: string;
+  }) => void;
   onRemoveOutbound: (index: number) => void;
   onRemoveRoutingRules: (payload: { prefix: string }) => void;
 }
@@ -44,6 +51,22 @@ interface NordServer {
   cityName?: string;
 }
 
+interface NordFormValues {
+  token: string;
+  manualKey: string;
+  countryId: number | null;
+  cityId: number | null;
+  serverId: number | null;
+}
+
+const EMPTY: NordFormValues = {
+  token: '',
+  manualKey: '',
+  countryId: null,
+  cityId: null,
+  serverId: null,
+};
+
 function loadColor(load: number): string {
   if (load < 30) return 'green';
   if (load < 70) return 'orange';
@@ -63,14 +86,12 @@ export default function NordModal({
   const [messageApi, messageContextHolder] = message.useMessage();
   const [loading, setLoading] = useState(false);
   const [nordData, setNordData] = useState<NordData | null>(null);
-  const [token, setToken] = useState('');
-  const [manualKey, setManualKey] = useState('');
   const [countries, setCountries] = useState<Country[]>([]);
   const [cities, setCities] = useState<City[]>([]);
   const [servers, setServers] = useState<NordServer[]>([]);
-  const [countryId, setCountryId] = useState<number | null>(null);
-  const [cityId, setCityId] = useState<number | null>(null);
-  const [serverId, setServerId] = useState<number | null>(null);
+  const methods = useForm<NordFormValues>({ defaultValues: EMPTY });
+  const cityId = useWatch({ control: methods.control, name: 'cityId' });
+  const serverId = useWatch({ control: methods.control, name: 'serverId' });
 
   const nordOutboundIndex = useMemo(() => {
     const list = templateSettings?.outbounds;
@@ -84,8 +105,8 @@ export default function NordModal({
   }, [cityId, servers]);
 
   useEffect(() => {
-    setServerId(filteredServers.length > 0 ? filteredServers[0].id : null);
-  }, [filteredServers]);
+    methods.setValue('serverId', filteredServers.length > 0 ? filteredServers[0].id : null);
+  }, [filteredServers, methods]);
 
   const fetchCountries = useCallback(async () => {
     const msg = await HttpUtil.post<string>('/panel/api/xray/nord/countries');
@@ -107,13 +128,23 @@ export default function NordModal({
   }, [fetchCountries]);
 
   useEffect(() => {
-    if (open) fetchData();
+    if (!open) return;
+    let cancelled = false;
+    void (async () => {
+      await fetchData();
+      if (cancelled) return;
+    })();
+    return () => {
+      cancelled = true;
+    };
   }, [open, fetchData]);
 
   async function login() {
     setLoading(true);
     try {
-      const msg = await HttpUtil.post<string>('/panel/api/xray/nord/reg', { token });
+      const msg = await HttpUtil.post<string>('/panel/api/xray/nord/reg', {
+        token: methods.getValues('token'),
+      });
       if (msg?.success && msg.obj) {
         setNordData(JSON.parse(msg.obj));
         await fetchCountries();
@@ -126,7 +157,9 @@ export default function NordModal({
   async function saveKey() {
     setLoading(true);
     try {
-      const msg = await HttpUtil.post<string>('/panel/api/xray/nord/setKey', { key: manualKey });
+      const msg = await HttpUtil.post<string>('/panel/api/xray/nord/setKey', {
+        key: methods.getValues('manualKey'),
+      });
       if (msg?.success && msg.obj) {
         setNordData(JSON.parse(msg.obj));
         await fetchCountries();
@@ -144,14 +177,10 @@ export default function NordModal({
         onRemoveOutbound(nordOutboundIndex);
         onRemoveRoutingRules({ prefix: 'nord-' });
         setNordData(null);
-        setToken('');
-        setManualKey('');
+        methods.reset(EMPTY);
         setCountries([]);
         setCities([]);
         setServers([]);
-        setCountryId(null);
-        setCityId(null);
-        setServerId(null);
       }
     } finally {
       setLoading(false);
@@ -159,14 +188,15 @@ export default function NordModal({
   }
 
   async function fetchServers(newCountryId: number) {
-    setCountryId(newCountryId);
     setLoading(true);
     setServers([]);
     setCities([]);
-    setServerId(null);
-    setCityId(null);
+    methods.setValue('serverId', null);
+    methods.setValue('cityId', null);
     try {
-      const msg = await HttpUtil.post<string>('/panel/api/xray/nord/servers', { countryId: newCountryId });
+      const msg = await HttpUtil.post<string>('/panel/api/xray/nord/servers', {
+        countryId: newCountryId,
+      });
       if (!msg?.success || !msg.obj) return;
       const data = JSON.parse(msg.obj);
       const locations = data.locations || [];
@@ -194,7 +224,8 @@ export default function NordModal({
   }
 
   function buildNordOutbound(): Record<string, unknown> | null {
-    const server = servers.find((s) => s.id === serverId);
+    const selectedServerId = methods.getValues('serverId');
+    const server = servers.find((s) => s.id === selectedServerId);
     if (!server) return null;
     const tech = server.technologies?.find((tt) => tt.id === 35);
     const publicKey = tech?.metadata?.find((m) => m.name === 'public_key')?.value;
@@ -244,154 +275,173 @@ export default function NordModal({
     <>
       {messageContextHolder}
       <Modal open={open} title="NordVPN NordLynx" footer={null} onCancel={onClose}>
-      {nordData == null ? (
-        <Tabs
-          defaultActiveKey="token"
-          items={[
-            {
-              key: 'token',
-              label: t('pages.xray.nord.accessToken'),
-              children: (
-                <Form
-                  colon={false}
-                  labelCol={{ md: { span: 6 } }}
-                  wrapperCol={{ md: { span: 18 } }}
-                  className="mt-20"
-                >
-                  <Form.Item label={t('pages.xray.nord.accessToken')}>
-                    <Input
-                      value={token}
-                      placeholder={t('pages.xray.nord.accessToken')}
-                      onChange={(e) => setToken(e.target.value)}
-                    />
-                    <Button type="primary" className="mt-10" loading={loading} icon={<LoginOutlined />} onClick={login}>
-                      {t('login')}
-                    </Button>
-                  </Form.Item>
-                </Form>
-              ),
-            },
-            {
-              key: 'key',
-              label: t('pages.xray.nord.privateKey'),
-              children: (
-                <Form
-                  colon={false}
-                  labelCol={{ md: { span: 6 } }}
-                  wrapperCol={{ md: { span: 18 } }}
-                  className="mt-20"
-                >
-                  <Form.Item label={t('pages.xray.nord.privateKey')}>
-                    <Input
-                      value={manualKey}
-                      placeholder={t('pages.xray.nord.privateKey')}
-                      onChange={(e) => setManualKey(e.target.value)}
-                    />
-                    <Button type="primary" className="mt-10" loading={loading} icon={<SaveOutlined />} onClick={saveKey}>
-                      {t('save')}
-                    </Button>
-                  </Form.Item>
-                </Form>
-              ),
-            },
-          ]}
-        />
-      ) : (
-        <>
-          <table className="nord-data-table">
-            <tbody>
-              {nordData.token && (
-                <tr className="row-odd">
-                  <td>{t('pages.xray.nord.accessToken')}</td>
-                  <td>{nordData.token}</td>
-                </tr>
-              )}
-              <tr>
-                <td>{t('pages.xray.nord.privateKey')}</td>
-                <td>{nordData.private_key}</td>
-              </tr>
-            </tbody>
-          </table>
-
-          <Button loading={loading} type="primary" danger className="mt-8" onClick={logout}>
-            {t('logout')}
-          </Button>
-
-          <Divider className="zero-margin">{t('pages.xray.warp.settings')}</Divider>
-
-          <Form colon={false} labelCol={{ md: { span: 6 } }} wrapperCol={{ md: { span: 18 } }} className="mt-10">
-            <Form.Item label={t('pages.xray.outbound.country')}>
-              <Select
-                value={countryId ?? undefined}
-                showSearch={{ optionFilterProp: 'label' }}
-                onChange={(v) => fetchServers(v)}
-                options={countries.map((c) => ({
-                  value: c.id,
-                  label: `${c.name} (${c.code})`,
-                }))}
-              />
-            </Form.Item>
-
-            {cities.length > 0 && (
-              <Form.Item label={t('pages.xray.outbound.city')}>
-                <Select
-                  value={cityId}
-                  showSearch={{ optionFilterProp: 'label' }}
-                  onChange={setCityId}
-                  options={[{ value: null, label: t('pages.xray.outbound.allCities') }, ...cities.map((c) => ({ value: c.id, label: c.name }))]}
-                />
-              </Form.Item>
-            )}
-
-            {filteredServers.length > 0 && (
-              <Form.Item label={t('pages.xray.outbound.server')}>
-                <Select
-                  value={serverId}
-                  showSearch={{ optionFilterProp: 'label' }}
-                  onChange={setServerId}
-                  options={filteredServers.map((s) => ({
-                    value: s.id,
-                    label: `${s.cityName} ${s.name} ${s.hostname}`,
-                    children: (
-                      <span className="server-row">
-                        <span className="server-name">
-                          {s.cityName} - {s.name}
-                        </span>
-                        <Tag color={loadColor(s.load)} className="server-load-tag">
-                          {s.load}%
-                        </Tag>
-                      </span>
-                    ),
-                  }))}
-                />
-              </Form.Item>
-            )}
-          </Form>
-
-          <Divider className="my-10">{t('pages.xray.outbound.outboundStatus')}</Divider>
-          {nordOutboundIndex >= 0 ? (
-            <>
-              <Tag color="green">{t('enabled')}</Tag>
-              <Button type="primary" danger loading={loading} className="ml-8" onClick={resetOutbound}>
-                {t('reset')}
-              </Button>
-            </>
+        <FormProvider {...methods}>
+          {nordData == null ? (
+            <Tabs
+              defaultActiveKey="token"
+              items={[
+                {
+                  key: 'token',
+                  label: t('pages.xray.nord.accessToken'),
+                  children: (
+                    <Form
+                      colon={false}
+                      labelCol={{ md: { span: 6 } }}
+                      wrapperCol={{ md: { span: 18 } }}
+                      className="mt-20"
+                    >
+                      <FormField name="token" label={t('pages.xray.nord.accessToken')}>
+                        <Input placeholder={t('pages.xray.nord.accessToken')} />
+                      </FormField>
+                      <Button
+                        type="primary"
+                        className="mt-10"
+                        loading={loading}
+                        icon={<LoginOutlined />}
+                        onClick={login}
+                      >
+                        {t('login')}
+                      </Button>
+                    </Form>
+                  ),
+                },
+                {
+                  key: 'key',
+                  label: t('pages.xray.nord.privateKey'),
+                  children: (
+                    <Form
+                      colon={false}
+                      labelCol={{ md: { span: 6 } }}
+                      wrapperCol={{ md: { span: 18 } }}
+                      className="mt-20"
+                    >
+                      <FormField name="manualKey" label={t('pages.xray.nord.privateKey')}>
+                        <Input placeholder={t('pages.xray.nord.privateKey')} />
+                      </FormField>
+                      <Button
+                        type="primary"
+                        className="mt-10"
+                        loading={loading}
+                        icon={<SaveOutlined />}
+                        onClick={saveKey}
+                      >
+                        {t('save')}
+                      </Button>
+                    </Form>
+                  ),
+                },
+              ]}
+            />
           ) : (
             <>
-              <Tag color="orange">{t('disabled')}</Tag>
-              <Button
-                type="primary"
-                className="ml-8"
-                disabled={!serverId}
-                loading={loading}
-                onClick={addOutbound}
-              >
-                {t('pages.xray.warp.addOutbound')}
+              <table className="nord-data-table">
+                <tbody>
+                  {nordData.token && (
+                    <tr className="row-odd">
+                      <td>{t('pages.xray.nord.accessToken')}</td>
+                      <td>{nordData.token}</td>
+                    </tr>
+                  )}
+                  <tr>
+                    <td>{t('pages.xray.nord.privateKey')}</td>
+                    <td>{nordData.private_key}</td>
+                  </tr>
+                </tbody>
+              </table>
+
+              <Button loading={loading} type="primary" danger className="mt-8" onClick={logout}>
+                {t('logout')}
               </Button>
+
+              <Divider className="zero-margin">{t('pages.xray.warp.settings')}</Divider>
+
+              <Form
+                colon={false}
+                labelCol={{ md: { span: 6 } }}
+                wrapperCol={{ md: { span: 18 } }}
+                className="mt-10"
+              >
+                <FormField
+                  name="countryId"
+                  label={t('pages.xray.outbound.country')}
+                  transform={{ input: (v) => v ?? undefined }}
+                  onAfterChange={(v) => fetchServers(v as number)}
+                >
+                  <Select
+                    showSearch={{ optionFilterProp: 'label' }}
+                    options={countries.map((c) => ({
+                      value: c.id,
+                      label: `${c.name} (${c.code})`,
+                    }))}
+                  />
+                </FormField>
+
+                {cities.length > 0 && (
+                  <FormField name="cityId" label={t('pages.xray.outbound.city')}>
+                    <Select
+                      showSearch={{ optionFilterProp: 'label' }}
+                      options={[
+                        { value: null, label: t('pages.xray.outbound.allCities') },
+                        ...cities.map((c) => ({ value: c.id, label: c.name })),
+                      ]}
+                    />
+                  </FormField>
+                )}
+
+                {filteredServers.length > 0 && (
+                  <FormField name="serverId" label={t('pages.xray.outbound.server')}>
+                    <Select
+                      showSearch={{ optionFilterProp: 'label' }}
+                      options={filteredServers.map((s) => ({
+                        value: s.id,
+                        label: `${s.cityName} ${s.name} ${s.hostname}`,
+                        children: (
+                          <span className="server-row">
+                            <span className="server-name">
+                              {s.cityName} - {s.name}
+                            </span>
+                            <Tag color={loadColor(s.load)} className="server-load-tag">
+                              {s.load}%
+                            </Tag>
+                          </span>
+                        ),
+                      }))}
+                    />
+                  </FormField>
+                )}
+              </Form>
+
+              <Divider className="my-10">{t('pages.xray.outbound.outboundStatus')}</Divider>
+              {nordOutboundIndex >= 0 ? (
+                <>
+                  <Tag color="green">{t('enabled')}</Tag>
+                  <Button
+                    type="primary"
+                    danger
+                    loading={loading}
+                    className="ml-8"
+                    onClick={resetOutbound}
+                  >
+                    {t('reset')}
+                  </Button>
+                </>
+              ) : (
+                <>
+                  <Tag color="orange">{t('disabled')}</Tag>
+                  <Button
+                    type="primary"
+                    className="ml-8"
+                    disabled={!serverId}
+                    loading={loading}
+                    onClick={addOutbound}
+                  >
+                    {t('pages.xray.warp.addOutbound')}
+                  </Button>
+                </>
+              )}
             </>
           )}
-        </>
-      )}
+        </FormProvider>
       </Modal>
     </>
   );

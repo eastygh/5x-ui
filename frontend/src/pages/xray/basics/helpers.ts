@@ -1,6 +1,11 @@
 import type { XraySettingsValue } from '@/hooks/useXraySetting';
+import { blockedSettings, directSettings } from './constants';
 
-export function ruleGetter(t: XraySettingsValue | null, outboundTag: string, property: string): string[] {
+export function ruleGetter(
+  t: XraySettingsValue | null,
+  outboundTag: string,
+  property: string,
+): string[] {
   if (!t?.routing?.rules) return [];
   const out: string[] = [];
   for (const rule of t.routing.rules) {
@@ -17,7 +22,12 @@ export function ruleGetter(t: XraySettingsValue | null, outboundTag: string, pro
   return out;
 }
 
-export function ruleSetter(t: XraySettingsValue, outboundTag: string, property: string, data: string[]): void {
+export function ruleSetter(
+  t: XraySettingsValue,
+  outboundTag: string,
+  property: string,
+  data: string[],
+): void {
   if (!t.routing) return;
   if (!Array.isArray(t.routing.rules)) t.routing.rules = [];
   const current = ruleGetter(t, outboundTag, property);
@@ -53,6 +63,28 @@ export function syncOutbound(t: XraySettingsValue, tag: string, settings: Record
   const idx = t.outbounds.findIndex((o) => o?.tag === tag);
   if (!haveRules && idx > 0) t.outbounds.splice(idx, 1);
   if (haveRules && idx < 0) t.outbounds.push(settings as never);
+}
+
+export function getDefaultOutboundTag(t: XraySettingsValue | null): string {
+  const tag = t?.outbounds?.[0]?.tag;
+  return typeof tag === 'string' && tag.length > 0 ? tag : 'direct';
+}
+
+export function setDefaultOutboundTag(t: XraySettingsValue, tag: string): void {
+  if (!tag) return;
+  if (!Array.isArray(t.outbounds)) t.outbounds = [];
+  const idx = t.outbounds.findIndex((o) => o?.tag === tag);
+  if (idx < 0) {
+    if (tag === 'direct') t.outbounds.push(directSettings as never);
+    else if (tag === 'blocked') t.outbounds.push(blockedSettings as never);
+    else return;
+    const newIdx = t.outbounds.length - 1;
+    const [moved] = t.outbounds.splice(newIdx, 1);
+    t.outbounds.unshift(moved);
+  } else if (idx > 0) {
+    const [moved] = t.outbounds.splice(idx, 1);
+    t.outbounds.unshift(moved);
+  }
 }
 
 export function propagateOutboundTagRename(

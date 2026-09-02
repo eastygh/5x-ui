@@ -1,12 +1,16 @@
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Input, InputNumber, Select, Space, Switch, Tabs } from 'antd';
-import { BellOutlined, SettingOutlined } from '@ant-design/icons';
+import { Alert, Button, Input, InputNumber, Select, Space, Switch, Tabs } from 'antd';
+import { BellOutlined, SendOutlined, SettingOutlined } from '@ant-design/icons';
 import { LanguageManager } from '@/utils';
+import { HttpUtil } from '@/utils';
+import { onNumber } from '@/utils/onNumber';
 import type { AllSetting } from '@/models/setting';
 import { SettingListItem } from '@/components/ui';
+import { TelegramNotifications } from '@/components/ui/notifications/TelegramNotifications';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { catTabLabel } from './catTabLabel';
+import SecretInput from './SecretInput';
 
 interface TelegramTabProps {
   allSetting: AllSetting;
@@ -35,7 +39,12 @@ function parseRunTime(raw: string): RunTime {
   const v = (raw ?? '').trim();
   const m = v.match(EVERY_RE);
   if (m) {
-    return { mode: 'every', num: Math.max(1, Number(m[1]) || 1), unit: m[2].toLowerCase() as Unit, custom: '' };
+    return {
+      mode: 'every',
+      num: Math.max(1, Number(m[1]) || 1),
+      unit: m[2].toLowerCase() as Unit,
+      custom: '',
+    };
   }
   if ((MACROS as string[]).includes(v)) {
     return { mode: v as Macro, num: 1, unit: 'h', custom: '' };
@@ -56,17 +65,22 @@ function composeRunTime(s: RunTime): string {
 // edit (and one that the 6-field parser accepts).
 function toCrontab(s: RunTime): string {
   switch (s.mode) {
-    case '@hourly': return '0 0 * * * *';
-    case '@daily': return '0 0 0 * * *';
-    case '@weekly': return '0 0 0 * * 0';
-    case '@monthly': return '0 0 0 1 * *';
+    case '@hourly':
+      return '0 0 * * * *';
+    case '@daily':
+      return '0 0 0 * * *';
+    case '@weekly':
+      return '0 0 0 * * 0';
+    case '@monthly':
+      return '0 0 0 1 * *';
     case 'every': {
       const n = Math.max(1, s.num || 1);
       if (s.unit === 's') return `*/${n} * * * * *`;
       if (s.unit === 'm') return `0 */${n} * * * *`;
       return `0 0 */${n} * * *`;
     }
-    default: return s.custom;
+    default:
+      return s.custom;
   }
 }
 
@@ -107,26 +121,30 @@ function NotifyTimeField({ value, onChange }: { value: string; onChange: (v: str
   ];
 
   return (
-    <Space direction="vertical" size="small" style={{ width: '100%' }}>
+    <Space orientation="vertical" size="small" style={{ width: '100%' }}>
       <Select<Mode>
         style={{ width: '100%' }}
         value={state.mode}
         options={modeOptions}
         onChange={onModeChange}
+        aria-label={t('pages.settings.telegramNotifyTime')}
       />
       {state.mode === 'every' && (
         <Space.Compact style={{ width: '100%' }}>
           <InputNumber
             min={1}
+            precision={0}
             style={{ width: '50%' }}
             value={state.num}
-            onChange={(v) => update({ num: Math.max(1, Number(v) || 1) })}
+            onChange={onNumber((v) => update({ num: Math.max(1, v) }))}
+            aria-label={t('pages.settings.notifyTime.interval')}
           />
           <Select<Unit>
             style={{ width: '50%' }}
             value={state.unit}
             options={unitOptions}
             onChange={(unit) => update({ unit })}
+            aria-label={t('pages.settings.notifyTime.unit')}
           />
         </Space.Compact>
       )}
@@ -135,6 +153,7 @@ function NotifyTimeField({ value, onChange }: { value: string; onChange: (v: str
           value={state.custom}
           placeholder="0 30 8 * * *"
           onChange={(e) => update({ custom: e.target.value })}
+          aria-label={t('pages.settings.notifyTime.custom')}
         />
       )}
     </Space>
@@ -144,84 +163,175 @@ function NotifyTimeField({ value, onChange }: { value: string; onChange: (v: str
 export default function TelegramTab({ allSetting, updateSetting }: TelegramTabProps) {
   const { t } = useTranslation();
   const { isMobile } = useMediaQuery();
+  const [testLoading, setTestLoading] = useState(false);
+  const [testResult, setTestResult] = useState<{ success: boolean; msg: string } | null>(null);
+
+  async function handleTestTgBot() {
+    setTestLoading(true);
+    setTestResult(null);
+    try {
+      const res = (await HttpUtil.post('/panel/api/setting/testTgBot')) as {
+        success?: boolean;
+        msg?: string;
+      };
+      setTestResult({ success: !!res.success, msg: res.msg || '' });
+    } catch (e: unknown) {
+      setTestResult({
+        success: false,
+        msg: e instanceof Error ? e.message : t('pages.settings.requestFailed'),
+      });
+    } finally {
+      setTestLoading(false);
+    }
+  }
 
   const langOptions = useMemo(
-    () => LanguageManager.supportedLanguages.map((l: { value: string; name: string; icon: string }) => ({
-      value: l.value,
-      label: (
-        <>
-          <span role="img" aria-label={l.name}>{l.icon}</span>
-          &nbsp;&nbsp;<span>{l.name}</span>
-        </>
+    () =>
+      LanguageManager.supportedLanguages.map(
+        (l: { value: string; name: string; icon: string }) => ({
+          value: l.value,
+          label: (
+            <>
+              <span role="img" aria-label={l.name}>
+                {l.icon}
+              </span>
+              &nbsp;&nbsp;<span>{l.name}</span>
+            </>
+          ),
+        }),
       ),
-    })),
     [],
   );
 
   return (
-    <Tabs defaultActiveKey="1" items={[
-      {
-        key: '1',
-        label: catTabLabel(<SettingOutlined />, t('pages.settings.panelSettings'), isMobile),
-        children: (
-          <>
-            <SettingListItem paddings="small" title={t('pages.settings.telegramBotEnable')} description={t('pages.settings.telegramBotEnableDesc')}>
-              <Switch checked={allSetting.tgBotEnable} onChange={(v) => updateSetting({ tgBotEnable: v })} />
-            </SettingListItem>
+    <Tabs
+      defaultActiveKey="1"
+      items={[
+        {
+          key: '1',
+          label: catTabLabel(<SettingOutlined />, t('pages.settings.panelSettings'), isMobile),
+          children: (
+            <>
+              <SettingListItem
+                paddings="small"
+                title={t('pages.settings.telegramBotEnable')}
+                description={t('pages.settings.telegramBotEnableDesc')}
+              >
+                <Switch
+                  checked={allSetting.tgBotEnable}
+                  onChange={(v) => updateSetting({ tgBotEnable: v })}
+                />
+              </SettingListItem>
 
-            <SettingListItem
-              paddings="small"
-              title={t('pages.settings.telegramToken')}
-              description={allSetting.hasTgBotToken ? 'Configured; leave blank to keep current token.' : t('pages.settings.telegramTokenDesc')}
-            >
-              <Input.Password
-                value={allSetting.tgBotToken}
-                placeholder={allSetting.hasTgBotToken ? 'Configured - enter a new token to replace' : ''}
-                onChange={(e) => updateSetting({ tgBotToken: e.target.value })}
-              />
-            </SettingListItem>
+              <SettingListItem
+                paddings="small"
+                title={t('pages.settings.telegramToken')}
+                description={
+                  allSetting.hasTgBotToken && !allSetting.clearTgBotToken
+                    ? t('pages.settings.telegramTokenConfigured')
+                    : t('pages.settings.telegramTokenDesc')
+                }
+              >
+                <SecretInput
+                  value={allSetting.tgBotToken}
+                  configured={allSetting.hasTgBotToken}
+                  clearArmed={allSetting.clearTgBotToken}
+                  placeholder={t('pages.settings.telegramTokenPlaceholder')}
+                  onChange={(v) => updateSetting({ tgBotToken: v })}
+                  onClearArmedChange={(armed) => updateSetting({ clearTgBotToken: armed })}
+                />
+              </SettingListItem>
 
-            <SettingListItem paddings="small" title={t('pages.settings.telegramChatId')} description={t('pages.settings.telegramChatIdDesc')}>
-              <Input value={allSetting.tgBotChatId} onChange={(e) => updateSetting({ tgBotChatId: e.target.value })} />
-            </SettingListItem>
+              <SettingListItem
+                paddings="small"
+                title={t('pages.settings.telegramChatId')}
+                description={t('pages.settings.telegramChatIdDesc')}
+              >
+                <Input
+                  value={allSetting.tgBotChatId}
+                  onChange={(e) => updateSetting({ tgBotChatId: e.target.value })}
+                />
+              </SettingListItem>
 
-            <SettingListItem paddings="small" title={t('pages.settings.telegramBotLanguage')}>
-              <Select
-                value={allSetting.tgLang}
-                onChange={(v) => updateSetting({ tgLang: v })}
-                style={{ width: '100%' }}
-                options={langOptions}
-              />
-            </SettingListItem>
+              <SettingListItem paddings="small" title={t('pages.settings.telegramBotLanguage')}>
+                <Select
+                  value={allSetting.tgLang}
+                  onChange={(v) => updateSetting({ tgLang: v })}
+                  style={{ width: '100%' }}
+                  options={langOptions}
+                />
+              </SettingListItem>
 
-            <SettingListItem paddings="small" title={t('pages.settings.telegramAPIServer')} description={t('pages.settings.telegramAPIServerDesc')}>
-              <Input value={allSetting.tgBotAPIServer} placeholder="https://api.example.com"
-                onChange={(e) => updateSetting({ tgBotAPIServer: e.target.value })} />
-            </SettingListItem>
-          </>
-        ),
-      },
-      {
-        key: '2',
-        label: catTabLabel(<BellOutlined />, t('pages.settings.notifications'), isMobile),
-        children: (
-          <>
-            <SettingListItem paddings="small" title={t('pages.settings.telegramNotifyTime')} description={t('pages.settings.telegramNotifyTimeDesc')}>
-              <NotifyTimeField value={allSetting.tgRunTime} onChange={(v) => updateSetting({ tgRunTime: v })} />
-            </SettingListItem>
-            <SettingListItem paddings="small" title={t('pages.settings.tgNotifyBackup')} description={t('pages.settings.tgNotifyBackupDesc')}>
-              <Switch checked={allSetting.tgBotBackup} onChange={(v) => updateSetting({ tgBotBackup: v })} />
-            </SettingListItem>
-            <SettingListItem paddings="small" title={t('pages.settings.tgNotifyLogin')} description={t('pages.settings.tgNotifyLoginDesc')}>
-              <Switch checked={allSetting.tgBotLoginNotify} onChange={(v) => updateSetting({ tgBotLoginNotify: v })} />
-            </SettingListItem>
-            <SettingListItem paddings="small" title={t('pages.settings.tgNotifyCpu')} description={t('pages.settings.tgNotifyCpuDesc')}>
-              <InputNumber value={allSetting.tgCpu} min={0} max={100} style={{ width: '100%' }}
-                onChange={(v) => updateSetting({ tgCpu: Number(v) || 0 })} />
-            </SettingListItem>
-          </>
-        ),
-      },
-    ]} />
+              <SettingListItem
+                paddings="small"
+                title={t('pages.settings.telegramAPIServer')}
+                description={t('pages.settings.telegramAPIServerDesc')}
+              >
+                <Input
+                  value={allSetting.tgBotAPIServer}
+                  placeholder="https://api.example.com"
+                  onChange={(e) => updateSetting({ tgBotAPIServer: e.target.value })}
+                />
+              </SettingListItem>
+
+              <Space orientation="vertical" size={8} style={{ width: '100%', marginTop: 16 }}>
+                <Button
+                  type="primary"
+                  icon={<SendOutlined />}
+                  loading={testLoading}
+                  onClick={handleTestTgBot}
+                >
+                  {t('pages.settings.testTgBot')}
+                </Button>
+                {testResult && (
+                  <Alert
+                    type={testResult.success ? 'success' : 'error'}
+                    title={testResult.msg}
+                    showIcon
+                    closable={{ onClose: () => setTestResult(null) }}
+                  />
+                )}
+              </Space>
+            </>
+          ),
+        },
+        {
+          key: '2',
+          label: catTabLabel(<BellOutlined />, t('pages.settings.notifications'), isMobile),
+          children: (
+            <>
+              <SettingListItem
+                paddings="small"
+                title={t('pages.settings.telegramNotifyTime')}
+                description={t('pages.settings.telegramNotifyTimeDesc')}
+              >
+                <NotifyTimeField
+                  value={allSetting.tgRunTime}
+                  onChange={(v) => updateSetting({ tgRunTime: v })}
+                />
+              </SettingListItem>
+              <SettingListItem
+                paddings="small"
+                title={t('pages.settings.tgNotifyBackup')}
+                description={t('pages.settings.tgNotifyBackupDesc')}
+              >
+                <Switch
+                  checked={allSetting.tgBotBackup}
+                  onChange={(v) => updateSetting({ tgBotBackup: v })}
+                />
+              </SettingListItem>
+
+              <SettingListItem
+                paddings="small"
+                title={t('pages.settings.tgEventBusNotify')}
+                description={t('pages.settings.tgEventBusNotifyDesc')}
+              >
+                <TelegramNotifications allSetting={allSetting} updateSetting={updateSetting} />
+              </SettingListItem>
+            </>
+          ),
+        },
+      ]}
+    />
   );
 }
