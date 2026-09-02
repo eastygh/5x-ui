@@ -15,8 +15,8 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
-	"github.com/mhsanaei/3x-ui/v3/internal/util/crypto"
+	"github.com/eastygh/5x-ui/v3/internal/database/model"
+	"github.com/eastygh/5x-ui/v3/internal/util/crypto"
 )
 
 type generationProbeTransport struct {

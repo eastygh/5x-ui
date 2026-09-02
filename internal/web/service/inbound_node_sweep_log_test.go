@@ -5,10 +5,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/database"
-	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
-	"github.com/mhsanaei/3x-ui/v3/internal/logger"
-	"github.com/mhsanaei/3x-ui/v3/internal/web/runtime"
+	"github.com/eastygh/5x-ui/v3/internal/database"
+	"github.com/eastygh/5x-ui/v3/internal/database/model"
+	"github.com/eastygh/5x-ui/v3/internal/logger"
+	"github.com/eastygh/5x-ui/v3/internal/web/runtime"
 
 	"github.com/op/go-logging"
 )
