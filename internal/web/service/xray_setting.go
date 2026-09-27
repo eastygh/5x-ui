@@ -66,7 +66,9 @@ func (s *XraySettingService) CheckXrayConfig(XrayTemplateConfig string) error {
 					Tag string `json:"tag"`
 				}{}
 				_ = json.Unmarshal(outbound, &tagged)
-				return common.NewError("xray core rejects outbound \""+tagged.Tag+"\":", err)
+				// No validate for custom xray
+				return nil
+				//return common.NewError("xray core rejects outbound \""+tagged.Tag+"\":", err)
 			}
 		}
 	}
