@@ -31,6 +31,13 @@ icon: Variable
 | `XUI_INIT_WEB_BASE_PATH` | `/`     | **首次**启动时的初始 Web 根路径（例如 `/panel`）。                       |
 | `XUI_ENABLE_FAIL2BAN`    | `true`  | 启用基于 Fail2ban 的 IP 限制强制执行。                                  |
 | `XUI_SKIP_HSTS`          | `false` | 跳过 HSTS 标头——当 TLS 由反向代理终结时设为 `true`。                    |
+| `XUI_SKIP_OUTBOUND_VALIDATION` | `false` | 跳过内置的出站配置验证——使用自定义 Xray 核心（其传输协议未被上游 xray-core 识别）时设为 `true`。 |
+| `XUI_XRAY_RELEASES_URL` | —       | Xray 版本列表 URL（GitHub API 格式），例如 `https://api.github.com/repos/eastygh/Xray-core/releases`。 |
+| `XUI_XRAY_DOWNLOAD_URL` | —       | Xray 二进制下载基础 URL，例如 `https://github.com/eastygh/Xray-core/releases/download`。资源文件需保持上游的 `Xray-{os}-{arch}.zip` 命名。 |
+| `XUI_XRAY_MIN_VERSION`  | `26.6.27` | 更新列表中显示的最低 Xray 版本（`x.y.z`）；自定义版本号的 fork（如 `v1.0.x`）可设为 `0.0.0`。 |
+| `XUI_GEODATA_REPO`      | —       | 所有 `.dat` 更新源指向的 GitHub 仓库，例如 `https://github.com/runetfreedom/russia-v2ray-rules-dat`。需发布同名资源及 `.sha256sum` 校验文件。 |
+| `XUI_PANEL_UPDATE_URL`  | —       | 面板更新脚本 URL，例如 `https://raw.githubusercontent.com/eastygh/3x-ui/main/update.sh`。 |
+| `XUI_PANEL_RELEASES_URL` | —      | 面板发布 API 基础 URL，例如 `https://api.github.com/repos/eastygh/3x-ui`。 |
 
 ## 节点令牌加密
 

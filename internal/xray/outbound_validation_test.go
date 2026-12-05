@@ -46,6 +46,26 @@ func TestValidateOutboundConfig_RejectsUnencryptedPublicVless(t *testing.T) {
 	}
 }
 
+// TestValidateOutboundConfig_SkipsWhenDisabled covers XUI_SKIP_OUTBOUND_VALIDATION:
+// a transport the vendored core does not know (e.g. a fork's custom transport)
+// is rejected by default, but the flag makes the validator accept any outbound.
+func TestValidateOutboundConfig_SkipsWhenDisabled(t *testing.T) {
+	outbound := []byte(`{
+		"protocol": "vless",
+		"settings": {"address": "1.2.3.4", "port": 443, "id": "b831381d-6324-4d53-ad4f-8cda48b30811", "encryption": "none"},
+		"streamSettings": {"network": "xoren"}
+	}`)
+
+	if err := ValidateOutboundConfig(outbound); err == nil {
+		t.Fatal("expected the unknown xoren transport to be rejected without the flag")
+	}
+
+	t.Setenv("XUI_SKIP_OUTBOUND_VALIDATION", "true")
+	if err := ValidateOutboundConfig(outbound); err != nil {
+		t.Fatalf("validation disabled via env must accept any outbound, got: %v", err)
+	}
+}
+
 // The core feeds remoteDNS to netip.MustParseAddr when it creates the outbound, so a
 // non-IP entry ("local" until 26.9.30) panics it at startup; conf.Build() lets it through.
 func TestValidateOutboundConfig_RejectsWireguardRemoteDNSThatIsNotAnIP(t *testing.T) {

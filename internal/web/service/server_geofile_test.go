@@ -410,3 +410,28 @@ func TestStandardGeodataSources(t *testing.T) {
 		}
 	}
 }
+
+// TestGeofileRepoEnvOverride covers XUI_GEODATA_REPO: every allowlist entry,
+// and the sources derived from it, must resolve against the override repo.
+func TestGeofileRepoEnvOverride(t *testing.T) {
+	geoip := geofileAllowlist["geoip.dat"]
+	if got := geoip.latestURL(); got != "https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/geoip.dat" {
+		t.Fatalf("default latestURL = %s", got)
+	}
+
+	// Trailing slash must be trimmed so the paths do not gain a double slash.
+	t.Setenv("XUI_GEODATA_REPO", "https://github.com/runetfreedom/russia-v2ray-rules-dat/")
+	want := "https://github.com/runetfreedom/russia-v2ray-rules-dat/releases/latest/download/geoip.dat"
+	if got := geoip.latestURL(); got != want {
+		t.Fatalf("overridden latestURL = %s, want %s", got, want)
+	}
+	want = "https://github.com/runetfreedom/russia-v2ray-rules-dat/releases/download/202612051228/geoip.dat"
+	if got := geoip.taggedURL("202612051228"); got != want {
+		t.Fatalf("overridden taggedURL = %s, want %s", got, want)
+	}
+	for _, src := range StandardGeodataSources() {
+		if !strings.Contains(src.URL, "runetfreedom/russia-v2ray-rules-dat") {
+			t.Fatalf("StandardGeodataSources must follow the override, got %s", src.URL)
+		}
+	}
+}

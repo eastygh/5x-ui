@@ -970,10 +970,26 @@ var (
 	xrayDownloadURL = "https://github.com/XTLS/Xray-core/releases/download"
 )
 
+// getXrayReleasesURL prefers the XUI_XRAY_RELEASES_URL override over the default (or test) value.
+func getXrayReleasesURL() string {
+	if u := config.GetXrayReleasesURL(); u != "" {
+		return u
+	}
+	return xrayReleasesURL
+}
+
+// getXrayDownloadURL prefers the XUI_XRAY_DOWNLOAD_URL override over the default (or test) value.
+func getXrayDownloadURL() string {
+	if u := config.GetXrayDownloadURL(); u != "" {
+		return u
+	}
+	return xrayDownloadURL
+}
+
 func (s *ServerService) GetXrayVersions() ([]string, error) {
 	const bufferSize = 8192
 
-	req, reqErr := http.NewRequestWithContext(context.Background(), http.MethodGet, xrayReleasesURL, nil)
+	req, reqErr := http.NewRequestWithContext(context.Background(), http.MethodGet, getXrayReleasesURL(), nil)
 	if reqErr != nil {
 		return nil, reqErr
 	}
@@ -1006,26 +1022,58 @@ func (s *ServerService) GetXrayVersions() ([]string, error) {
 		return nil, err
 	}
 
+	// XUI_XRAY_MIN_VERSION lowers the floor for forks that version the core
+	// outside upstream's scheme (e.g. v1.0.x instead of v26.x).
+	minVersion := "26.6.27"
+	if v := config.GetXrayMinVersion(); v != "" {
+		minVersion = v
+	}
+	return filterXrayVersions(releases, minVersion)
+}
+
+// filterXrayVersions keeps releases at or above an x.y.z minimum; tags that are
+// not three numeric dot-separated parts are skipped.
+func filterXrayVersions(releases []Release, minVersion string) ([]string, error) {
+	min, err := parseVersionTriple(minVersion)
+	if err != nil {
+		return nil, fmt.Errorf("invalid minimum Xray version %q: %w", minVersion, err)
+	}
 	var versions []string
 	for _, release := range releases {
-		tagVersion := strings.TrimPrefix(release.TagName, "v")
-		tagParts := strings.Split(tagVersion, ".")
-		if len(tagParts) != 3 {
+		tag, err := parseVersionTriple(strings.TrimPrefix(release.TagName, "v"))
+		if err != nil {
 			continue
 		}
-
-		major, err1 := strconv.Atoi(tagParts[0])
-		minor, err2 := strconv.Atoi(tagParts[1])
-		patch, err3 := strconv.Atoi(tagParts[2])
-		if err1 != nil || err2 != nil || err3 != nil {
-			continue
-		}
-
-		if major > 26 || (major == 26 && minor > 6) || (major == 26 && minor == 6 && patch >= 27) {
+		if versionAtLeast(tag, min) {
 			versions = append(versions, release.TagName)
 		}
 	}
 	return versions, nil
+}
+
+func parseVersionTriple(s string) ([3]int, error) {
+	var v [3]int
+	parts := strings.Split(s, ".")
+	if len(parts) != 3 {
+		return v, fmt.Errorf("want x.y.z")
+	}
+	for i, p := range parts {
+		n, err := strconv.Atoi(p)
+		if err != nil {
+			return v, fmt.Errorf("want x.y.z")
+		}
+		v[i] = n
+	}
+	return v, nil
+}
+
+func versionAtLeast(a, b [3]int) bool {
+	for i := range a {
+		if a[i] != b[i] {
+			return a[i] > b[i]
+		}
+	}
+	return true
 }
 
 func (s *ServerService) StopXrayService() error {
@@ -1083,7 +1131,7 @@ func (s *ServerService) downloadXRay(version string) (string, error) {
 	}
 
 	fileName := fmt.Sprintf("Xray-%s-%s.zip", osName, arch)
-	url := fmt.Sprintf("%s/%s/%s", xrayDownloadURL, version, fileName)
+	url := fmt.Sprintf("%s/%s/%s", getXrayDownloadURL(), version, fileName)
 	client := s.settingService.NewProxiedHTTPClient(60 * time.Second)
 	req, reqErr := http.NewRequestWithContext(context.Background(), http.MethodGet, url, nil)
 	if reqErr != nil {
@@ -2465,12 +2513,20 @@ func StandardGeodataSources() []GeodataSource {
 	return sources
 }
 
+// repo returns the entry's release repo, honoring the XUI_GEODATA_REPO override.
+func (entry geofileEntry) repo() string {
+	if r := config.GetGeodataRepo(); r != "" {
+		return r
+	}
+	return entry.Repo
+}
+
 func (entry geofileEntry) latestURL() string {
-	return entry.Repo + "/releases/latest/download/" + entry.Asset
+	return entry.repo() + "/releases/latest/download/" + entry.Asset
 }
 
 func (entry geofileEntry) taggedURL(tag string) string {
-	return entry.Repo + "/releases/download/" + tag + "/" + entry.Asset
+	return entry.repo() + "/releases/download/" + tag + "/" + entry.Asset
 }
 
 // stagedGeofile is a verified download waiting to be moved into the asset folder.
@@ -2557,7 +2613,7 @@ func (s *ServerService) stageGeofileRelease(client *http.Client, entries []geofi
 	// release landing mid-batch would check one release's digest against another's bytes.
 	tag, err := resolveGeofileTag(client, entries[0].latestURL())
 	if err != nil {
-		return nil, common.NewErrorf("Error resolving Geofile release from %s: %v", entries[0].Repo, err)
+		return nil, common.NewErrorf("Error resolving Geofile release from %s: %v", entries[0].repo(), err)
 	}
 
 	var staged []stagedGeofile

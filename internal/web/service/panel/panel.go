@@ -378,9 +378,17 @@ func releaseUpdateSlot() {
 	updateMu.Unlock()
 }
 
+// getPanelUpdaterURL prefers the XUI_PANEL_UPDATE_URL override over the default.
+func getPanelUpdaterURL() string {
+	if u := config.GetPanelUpdateURL(); u != "" {
+		return u
+	}
+	return panelUpdaterURL
+}
+
 func downloadPanelUpdater() (string, error) {
 	client := (&service.SettingService{}).NewProxiedHTTPClient(15 * time.Second)
-	req, reqErr := http.NewRequestWithContext(context.Background(), http.MethodGet, panelUpdaterURL, nil)
+	req, reqErr := http.NewRequestWithContext(context.Background(), http.MethodGet, getPanelUpdaterURL(), nil)
 	if reqErr != nil {
 		return "", fmt.Errorf("download panel updater: %w", reqErr)
 	}
@@ -436,10 +444,15 @@ func fetchLatestPanelVersion() (string, error) {
 
 // fetchPanelRelease fetches a release from GitHub. An empty tag resolves the
 // latest stable release; a non-empty tag (e.g. dev-latest) resolves that tag.
+// XUI_PANEL_RELEASES_URL replaces the repo base (panel forks / mirrors).
 func fetchPanelRelease(tag string) (*service.Release, error) {
-	url := "https://api.github.com/repos/MHSanaei/3x-ui/releases/latest"
+	base := "https://api.github.com/repos/MHSanaei/3x-ui"
+	if b := config.GetPanelReleasesURL(); b != "" {
+		base = b
+	}
+	url := base + "/releases/latest"
 	if tag != "" {
-		url = "https://api.github.com/repos/MHSanaei/3x-ui/releases/tags/" + tag
+		url = base + "/releases/tags/" + tag
 	}
 	client := (&service.SettingService{}).NewProxiedHTTPClient(10 * time.Second)
 	req, reqErr := http.NewRequestWithContext(context.Background(), http.MethodGet, url, nil)

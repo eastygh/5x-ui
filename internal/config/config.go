@@ -109,6 +109,42 @@ func IsSkipHSTS() bool {
 	return os.Getenv("XUI_SKIP_HSTS") == "true"
 }
 
+// IsSkipOutboundValidation returns true when the embedded xray-core outbound
+// validation is disabled via XUI_SKIP_OUTBOUND_VALIDATION (custom cores).
+func IsSkipOutboundValidation() bool {
+	return os.Getenv("XUI_SKIP_OUTBOUND_VALIDATION") == "true"
+}
+
+// GetXrayReleasesURL returns the XUI_XRAY_RELEASES_URL override, empty when unset.
+func GetXrayReleasesURL() string {
+	return strings.TrimSpace(os.Getenv("XUI_XRAY_RELEASES_URL"))
+}
+
+// GetXrayDownloadURL returns the XUI_XRAY_DOWNLOAD_URL override, empty when unset.
+func GetXrayDownloadURL() string {
+	return strings.TrimSpace(os.Getenv("XUI_XRAY_DOWNLOAD_URL"))
+}
+
+// GetXrayMinVersion returns the XUI_XRAY_MIN_VERSION override, empty when unset.
+func GetXrayMinVersion() string {
+	return strings.TrimSpace(os.Getenv("XUI_XRAY_MIN_VERSION"))
+}
+
+// GetGeodataRepo returns the XUI_GEODATA_REPO override, empty when unset.
+func GetGeodataRepo() string {
+	return strings.TrimRight(strings.TrimSpace(os.Getenv("XUI_GEODATA_REPO")), "/")
+}
+
+// GetPanelUpdateURL returns the XUI_PANEL_UPDATE_URL override, empty when unset.
+func GetPanelUpdateURL() string {
+	return strings.TrimSpace(os.Getenv("XUI_PANEL_UPDATE_URL"))
+}
+
+// GetPanelReleasesURL returns the XUI_PANEL_RELEASES_URL override, empty when unset.
+func GetPanelReleasesURL() string {
+	return strings.TrimRight(strings.TrimSpace(os.Getenv("XUI_PANEL_RELEASES_URL")), "/")
+}
+
 func GetPortOverride() (port int, configured bool, err error) {
 	value, ok := os.LookupEnv("XUI_PORT")
 	if !ok || strings.TrimSpace(value) == "" {

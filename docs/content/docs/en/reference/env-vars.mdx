@@ -32,6 +32,13 @@ The default SQLite database path is `/etc/x-ui/x-ui.db`. See
 | `XUI_INIT_WEB_BASE_PATH` | `/`     | Initial web base path on **first** launch (e.g. `/panel`).               |
 | `XUI_ENABLE_FAIL2BAN`    | `true`  | Enable Fail2ban-based IP-limit enforcement.                              |
 | `XUI_SKIP_HSTS`          | `false` | Skip the HSTS header — set `true` when TLS is terminated by a reverse proxy. |
+| `XUI_SKIP_OUTBOUND_VALIDATION` | `false` | Skip the embedded outbound config validation — set `true` when running a custom Xray core whose transports upstream xray-core does not know. |
+| `XUI_XRAY_RELEASES_URL` | —       | Xray releases-list URL (GitHub API shape), e.g. `https://api.github.com/repos/eastygh/Xray-core/releases`. |
+| `XUI_XRAY_DOWNLOAD_URL` | —       | Xray binary download base URL, e.g. `https://github.com/eastygh/Xray-core/releases/download`. Assets must keep the upstream `Xray-{os}-{arch}.zip` naming. |
+| `XUI_XRAY_MIN_VERSION`  | `26.6.27` | Minimum Xray version shown in the update list (`x.y.z`); set `0.0.0` for forks with their own versioning, e.g. `v1.0.x`. |
+| `XUI_GEODATA_REPO`      | —       | GitHub repo all `.dat` update sources resolve against, e.g. `https://github.com/runetfreedom/russia-v2ray-rules-dat`. It must publish releases with the same asset names plus `.sha256sum` sidecars. |
+| `XUI_PANEL_UPDATE_URL`  | —       | Panel updater script URL, e.g. `https://raw.githubusercontent.com/eastygh/3x-ui/main/update.sh`. |
+| `XUI_PANEL_RELEASES_URL` | —      | Panel release API base URL, e.g. `https://api.github.com/repos/eastygh/3x-ui`. |
 
 ## Node token encryption
 

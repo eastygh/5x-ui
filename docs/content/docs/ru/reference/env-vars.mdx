@@ -33,6 +33,13 @@ icon: Variable
 | `XUI_INIT_WEB_BASE_PATH` | `/`     | Начальный базовый веб-путь при **первом** запуске (например, `/panel`).               |
 | `XUI_ENABLE_FAIL2BAN`    | `true`  | Включить ограничение по IP на основе Fail2ban.                              |
 | `XUI_SKIP_HSTS`          | `false` | Не отправлять заголовок HSTS — установите `true`, когда TLS терминируется обратным прокси. |
+| `XUI_SKIP_OUTBOUND_VALIDATION` | `false` | Отключить встроенную валидацию outbound-конфига — установите `true` для кастомного Xray-ядра с транспортами, которых нет в upstream xray-core. |
+| `XUI_XRAY_RELEASES_URL` | —       | URL списка версий Xray (формат GitHub API), напр. `https://api.github.com/repos/eastygh/Xray-core/releases`. |
+| `XUI_XRAY_DOWNLOAD_URL` | —       | База URL для скачивания бинарника Xray, напр. `https://github.com/eastygh/Xray-core/releases/download`. Ассеты должны сохранять имена `Xray-{os}-{arch}.zip`. |
+| `XUI_XRAY_MIN_VERSION`  | `26.6.27` | Минимальная версия Xray в списке обновлений (`x.y.z`); установите `0.0.0` для форков со своей версией, напр. `v1.0.x`. |
+| `XUI_GEODATA_REPO`      | —       | GitHub-репо, из которого берутся все `.dat`-файлы обновления, напр. `https://github.com/runetfreedom/russia-v2ray-rules-dat`. Должно публиковать releases с теми же именами ассетов и `.sha256sum`-сайдкарами. |
+| `XUI_PANEL_UPDATE_URL`  | —       | URL скрипта обновления панели, напр. `https://raw.githubusercontent.com/eastygh/3x-ui/main/update.sh`. |
+| `XUI_PANEL_RELEASES_URL` | —      | База API релизов панели, напр. `https://api.github.com/repos/eastygh/3x-ui`. |
 
 ## Шифрование токенов узлов
 

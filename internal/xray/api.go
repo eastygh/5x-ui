@@ -239,6 +239,9 @@ func (x *XrayAPI) DelInbound(tag string) error {
 // startup — notably v26.7.11's refusal of unencrypted vless/trojan outbounds
 // whose server address is a public IP or domain.
 func ValidateOutboundConfig(outbound []byte) (err error) {
+	if config.IsSkipOutboundValidation() {
+		return nil
+	}
 	ensureXrayAssetLocation()
 	// The loader panics on some third-party values (a short vless encryption, a bad spiderX).
 	defer func() {
