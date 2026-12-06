@@ -46,7 +46,7 @@ func TestValidateOutboundConfig_RejectsUnencryptedPublicVless(t *testing.T) {
 	}
 }
 
-// TestValidateOutboundConfig_SkipsWhenDisabled covers XUI_SKIP_OUTBOUND_VALIDATION:
+// TestValidateOutboundConfig_SkipsWhenDisabled covers XUI_SKIP_CONFIG_VALIDATION:
 // a transport the vendored core does not know (e.g. a fork's custom transport)
 // is rejected by default, but the flag makes the validator accept any outbound.
 func TestValidateOutboundConfig_SkipsWhenDisabled(t *testing.T) {
@@ -60,7 +60,7 @@ func TestValidateOutboundConfig_SkipsWhenDisabled(t *testing.T) {
 		t.Fatal("expected the unknown xoren transport to be rejected without the flag")
 	}
 
-	t.Setenv("XUI_SKIP_OUTBOUND_VALIDATION", "true")
+	t.Setenv("XUI_SKIP_CONFIG_VALIDATION", "true")
 	if err := ValidateOutboundConfig(outbound); err != nil {
 		t.Fatalf("validation disabled via env must accept any outbound, got: %v", err)
 	}

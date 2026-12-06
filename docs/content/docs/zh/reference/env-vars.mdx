@@ -31,7 +31,7 @@ icon: Variable
 | `XUI_INIT_WEB_BASE_PATH` | `/`     | **首次**启动时的初始 Web 根路径（例如 `/panel`）。                       |
 | `XUI_ENABLE_FAIL2BAN`    | `true`  | 启用基于 Fail2ban 的 IP 限制强制执行。                                  |
 | `XUI_SKIP_HSTS`          | `false` | 跳过 HSTS 标头——当 TLS 由反向代理终结时设为 `true`。                    |
-| `XUI_SKIP_OUTBOUND_VALIDATION` | `false` | 跳过内置的出站配置验证——使用自定义 Xray 核心（其传输协议未被上游 xray-core 识别）时设为 `true`。 |
+| `XUI_SKIP_CONFIG_VALIDATION` | `false` | 跳过面板内置的 xray-core 配置验证（出站、入站、路由、TUN/XDRIVE 设置、VLESS fallback）——使用自定义 Xray 核心（其协议或传输未被上游 xray-core 识别）时设为 `true`。开启后，变更一律通过重启核心生效，不再走在线 gRPC API。 |
 | `XUI_XRAY_RELEASES_URL` | —       | Xray 版本列表 URL（GitHub API 格式），例如 `https://api.github.com/repos/eastygh/Xray-core/releases`。 |
 | `XUI_XRAY_DOWNLOAD_URL` | —       | Xray 二进制下载基础 URL，例如 `https://github.com/eastygh/Xray-core/releases/download`。资源文件需保持上游的 `Xray-{os}-{arch}.zip` 命名。 |
 | `XUI_XRAY_MIN_VERSION`  | `26.6.27` | 更新列表中显示的最低 Xray 版本（`x.y.z`）；自定义版本号的 fork（如 `v1.0.x`）可设为 `0.0.0`。 |

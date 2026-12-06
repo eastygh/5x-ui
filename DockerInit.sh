@@ -50,9 +50,16 @@ if [ -z "$MTG_MULTI_VER" ]; then
     echo "DockerInit: could not resolve the latest mtg-multi release tag" >&2
     exit 1
 fi
+# Custom Xray fork (xoren transport, mtproto/selector/whatsapp protocols):
+# track its latest release; the archives keep upstream Xray-{os}-{arch} naming.
+XRAY_VER=$(curl -sfL "https://api.github.com/repos/eastygh/Xray-core/releases/latest" | sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' | head -n 1)
+if [ -z "$XRAY_VER" ]; then
+    echo "DockerInit: could not resolve the latest Xray release tag" >&2
+    exit 1
+fi
 mkdir -p build/bin
 cd build/bin
-curl -sfLRO "https://github.com/XTLS/Xray-core/releases/download/v26.11.9/Xray-linux-${XRAY_ZIP}.zip"
+curl -sfLRO "https://github.com/eastygh/Xray-core/releases/download/${XRAY_VER}/Xray-linux-${XRAY_ZIP}.zip"
 unzip "Xray-linux-${XRAY_ZIP}.zip"
 rm -f "Xray-linux-${XRAY_ZIP}.zip" geoip.dat geosite.dat
 mv xray "${XRAY_BIN}"

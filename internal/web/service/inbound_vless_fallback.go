@@ -8,6 +8,7 @@ import (
 	"github.com/xtls/xray-core/infra/conf"
 	"gorm.io/gorm"
 
+	"github.com/mhsanaei/3x-ui/v3/internal/config"
 	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
 )
 
@@ -51,6 +52,9 @@ func normalizeVlessFallbacks(inbound *model.Inbound) error {
 		if fallback == nil {
 			return fmt.Errorf("inbound %d: VLESS fallback entries must be objects", inbound.Id)
 		}
+	}
+	if config.IsSkipConfigValidation() {
+		return nil
 	}
 	candidate := conf.VLessInboundConfig{Decryption: "none", Fallbacks: fallbacks}
 	if _, err := candidate.Build(); err != nil {

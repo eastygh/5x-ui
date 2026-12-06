@@ -33,7 +33,7 @@ icon: Variable
 | `XUI_INIT_WEB_BASE_PATH` | `/`     | Начальный базовый веб-путь при **первом** запуске (например, `/panel`).               |
 | `XUI_ENABLE_FAIL2BAN`    | `true`  | Включить ограничение по IP на основе Fail2ban.                              |
 | `XUI_SKIP_HSTS`          | `false` | Не отправлять заголовок HSTS — установите `true`, когда TLS терминируется обратным прокси. |
-| `XUI_SKIP_OUTBOUND_VALIDATION` | `false` | Отключить встроенную валидацию outbound-конфига — установите `true` для кастомного Xray-ядра с транспортами, которых нет в upstream xray-core. |
+| `XUI_SKIP_CONFIG_VALIDATION` | `false` | Отключить встроенную валидацию конфига xray-core в панели (outbound, inbound, роутинг, настройки TUN/XDRIVE, VLESS fallbacks) — установите `true` для кастомного Xray-ядра с протоколами или транспортами, которых нет в upstream xray-core. При включённом флаге изменения всегда применяются перезапуском ядра вместо live-API. |
 | `XUI_XRAY_RELEASES_URL` | —       | URL списка версий Xray (формат GitHub API), напр. `https://api.github.com/repos/eastygh/Xray-core/releases`. |
 | `XUI_XRAY_DOWNLOAD_URL` | —       | База URL для скачивания бинарника Xray, напр. `https://github.com/eastygh/Xray-core/releases/download`. Ассеты должны сохранять имена `Xray-{os}-{arch}.zip`. |
 | `XUI_XRAY_MIN_VERSION`  | `26.6.27` | Минимальная версия Xray в списке обновлений (`x.y.z`); установите `0.0.0` для форков со своей версией, напр. `v1.0.x`. |

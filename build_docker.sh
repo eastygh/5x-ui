@@ -9,6 +9,7 @@
 #   export GHCR_TOKEN="<github-personal-access-token>"
 #   ./build_docker.sh              # uses version from config/version, tags :latest + :v3.2.8
 #   ./build_docker.sh v3.3.0       # explicit version tag, baked into the panel UI version
+#   ./build_docker.sh v3.12.0-mod  # same, with a suffix kept in the UI version
 #   ./build_docker.sh dev          # tag as :dev (no :latest update)
 #
 # Credentials can come from three sources (checked in order):
@@ -56,10 +57,10 @@ fi
 
 # Bake the release version into the panel binary: the UI reads it from
 # internal/config/version, embedded at compile time inside the docker build.
-# Only a vX.Y.Z tag touches the file (dev keeps whatever is on disk), and the
-# previous content is restored on exit so the working tree stays clean.
+# Only a vX.Y.Z tag, with an optional -suffix (e.g. v3.12.0-mod), touches the
+# file; the previous content is restored on exit so the tree stays clean.
 VERSION_FILE_BACKUP=""
-if [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+if [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9][A-Za-z0-9.-]*)?$ ]]; then
   VERSION_FILE_BACKUP="$(<"$VERSION_FILE")"
   printf '%s' "${TAG#v}" > "$VERSION_FILE"
   restore_version_file() {

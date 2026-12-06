@@ -1707,6 +1707,11 @@ func (s *XrayService) applyHotConfig(process *xray.Process, newCfg *xray.Config,
 			s.SetToNeedReconcile()
 		}
 	}()
+	// The embedded loader cannot serialize configs a custom core would accept;
+	// skip hot apply so every change restarts into the core's own parsing.
+	if config.IsSkipConfigValidation() {
+		return hotUnsupported, nil
+	}
 	oldCfg := process.GetConfig()
 	diff, ok := xray.ComputeHotDiff(oldCfg, newCfg)
 	if !ok {

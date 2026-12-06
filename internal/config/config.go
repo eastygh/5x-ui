@@ -109,10 +109,10 @@ func IsSkipHSTS() bool {
 	return os.Getenv("XUI_SKIP_HSTS") == "true"
 }
 
-// IsSkipOutboundValidation returns true when the embedded xray-core outbound
-// validation is disabled via XUI_SKIP_OUTBOUND_VALIDATION (custom cores).
-func IsSkipOutboundValidation() bool {
-	return os.Getenv("XUI_SKIP_OUTBOUND_VALIDATION") == "true"
+// IsSkipConfigValidation returns true when the embedded xray-core config
+// validation is disabled via XUI_SKIP_CONFIG_VALIDATION (custom cores).
+func IsSkipConfigValidation() bool {
+	return os.Getenv("XUI_SKIP_CONFIG_VALIDATION") == "true"
 }
 
 // GetXrayReleasesURL returns the XUI_XRAY_RELEASES_URL override, empty when unset.

@@ -239,7 +239,7 @@ func (x *XrayAPI) DelInbound(tag string) error {
 // startup — notably v26.7.11's refusal of unencrypted vless/trojan outbounds
 // whose server address is a public IP or domain.
 func ValidateOutboundConfig(outbound []byte) (err error) {
-	if config.IsSkipOutboundValidation() {
+	if config.IsSkipConfigValidation() {
 		return nil
 	}
 	ensureXrayAssetLocation()
@@ -271,6 +271,9 @@ func ValidateOutboundConfig(outbound []byte) (err error) {
 // ValidateTunWfpBlockLeak runs the core's own check of a TUN inbound's autoSystemWfpBlockLeak,
 // which xray-core 26.10.31 (#7288) widened to "windnsclient" and "tcp/<port>" / "udp/<port>".
 func ValidateTunWfpBlockLeak(values []string) error {
+	if config.IsSkipConfigValidation() {
+		return nil
+	}
 	_, err := tun.ExpandWfpBlockLeak(values)
 	return err
 }
@@ -278,6 +281,9 @@ func ValidateTunWfpBlockLeak(values []string) error {
 // ValidateXDriveS3 builds an "s3" xdriveSettings object through the vendored loader, which runs
 // the endpoint, bucket and secret checks xray-core 26.10.31 (#7231) applies to the S3 backend.
 func ValidateXDriveS3(xdriveSettings []byte) error {
+	if config.IsSkipConfigValidation() {
+		return nil
+	}
 	c := new(conf.XDriveConfig)
 	if err := json.Unmarshal(xdriveSettings, c); err != nil {
 		return err
