@@ -8,7 +8,7 @@
 # Usage:
 #   export GHCR_TOKEN="<github-personal-access-token>"
 #   ./build_docker.sh              # uses version from config/version, tags :latest + :v3.2.8
-#   ./build_docker.sh v3.3.0       # explicit version tag
+#   ./build_docker.sh v3.3.0       # explicit version tag, baked into the panel UI version
 #   ./build_docker.sh dev          # tag as :dev (no :latest update)
 #
 # Credentials can come from three sources (checked in order):
@@ -52,6 +52,24 @@ if [[ $# -ge 1 ]]; then
   TAG="$1"
 else
   TAG="v$(<"$VERSION_FILE")"
+fi
+
+# Bake the release version into the panel binary: the UI reads it from
+# internal/config/version, embedded at compile time inside the docker build.
+# Only a vX.Y.Z tag touches the file (dev keeps whatever is on disk), and the
+# previous content is restored on exit so the working tree stays clean.
+VERSION_FILE_BACKUP=""
+if [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+  VERSION_FILE_BACKUP="$(<"$VERSION_FILE")"
+  printf '%s' "${TAG#v}" > "$VERSION_FILE"
+  restore_version_file() {
+    printf '%s' "$VERSION_FILE_BACKUP" > "$VERSION_FILE"
+  }
+  # EXIT alone misses SIGINT/SIGTERM (e.g. Ctrl+C during docker build), which
+  # would leave the tree holding the release version.
+  trap restore_version_file EXIT
+  trap 'restore_version_file; exit 130' INT TERM
+  echo "[version] $VERSION_FILE set to ${TAG#v} for this build"
 fi
 
 # ---- Token ------------------------------------------------------------
@@ -126,22 +144,29 @@ echo "$TOKEN" | docker login ghcr.io -u "$USERNAME" --password-stdin
 echo ""
 
 echo "[2/3] Building image (platform: $PLATFORM) ..."
+BUILD_TAGS=("--tag" "$IMAGE:$TAG")
+if [[ "$TAG" != "dev" ]]; then
+  BUILD_TAGS+=("--tag" "$IMAGE:latest")
+fi
 docker build \
   --progress=plain \
   --platform "$PLATFORM" \
-  --tag "$IMAGE:$TAG" \
-  --tag "$IMAGE:latest" \
+  "${BUILD_TAGS[@]}" \
   .
 echo ""
 
 echo "[3/3] Pushing image ..."
 docker push "$IMAGE:$TAG"
-docker push "$IMAGE:latest"
+if [[ "$TAG" != "dev" ]]; then
+  docker push "$IMAGE:latest"
+fi
 echo ""
 
 echo "=============================================="
 echo " Done: $IMAGE:$TAG"
-echo "       $IMAGE:latest"
+if [[ "$TAG" != "dev" ]]; then
+  echo "       $IMAGE:latest"
+fi
 echo "=============================================="
 echo ""
 echo "Pull it: docker pull $IMAGE:$TAG"
