@@ -115,6 +115,11 @@ func IsSkipConfigValidation() bool {
 	return os.Getenv("XUI_SKIP_CONFIG_VALIDATION") == "true"
 }
 
+// IsSponsorsDisabled returns true when sponsor slots are disabled via XUI_DISABLE_SPONSORS.
+func IsSponsorsDisabled() bool {
+	return os.Getenv("XUI_DISABLE_SPONSORS") == "true"
+}
+
 // GetXrayReleasesURL returns the XUI_XRAY_RELEASES_URL override, empty when unset.
 func GetXrayReleasesURL() string {
 	return strings.TrimSpace(os.Getenv("XUI_XRAY_RELEASES_URL"))

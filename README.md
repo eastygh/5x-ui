@@ -95,6 +95,16 @@ Every release asset is published with a `.sha256` sum next to it. Both `install.
 
 For full documentation — installation, configuration, operations, and the complete API reference — visit **[docs.sanaei.dev](https://docs.sanaei.dev)**.
 
+### Disable sponsor banners
+
+To hide sponsor banners on the login page and dashboard, set `XUI_DISABLE_SPONSORS=true` in the panel's environment and restart 3X-UI. In Docker Compose, add it under `services.3xui.environment`:
+
+```yaml
+XUI_DISABLE_SPONSORS: "true"
+```
+
+When enabled, the panel returns an empty sponsor list without contacting the sponsor feed. The separate Sponsors page remains available.
+
 ### Unattended install
 
 The installer also runs **non-interactively** for cloud-init.

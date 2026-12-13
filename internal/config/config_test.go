@@ -25,6 +25,42 @@ func TestGetPanelVersion(t *testing.T) {
 	}
 }
 
+func TestIsSponsorsDisabled(t *testing.T) {
+	for _, tt := range []struct {
+		name  string
+		value string
+		set   bool
+		want  bool
+	}{
+		{name: "unset", want: false},
+		{name: "empty", value: "", set: true, want: false},
+		{name: "false", value: "false", set: true, want: false},
+		{name: "uppercase", value: "TRUE", set: true, want: false},
+		{name: "true", value: "true", set: true, want: true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			if tt.set {
+				t.Setenv("XUI_DISABLE_SPONSORS", tt.value)
+			} else {
+				original, existed := os.LookupEnv("XUI_DISABLE_SPONSORS")
+				if err := os.Unsetenv("XUI_DISABLE_SPONSORS"); err != nil {
+					t.Fatalf("unset XUI_DISABLE_SPONSORS: %v", err)
+				}
+				t.Cleanup(func() {
+					if existed {
+						_ = os.Setenv("XUI_DISABLE_SPONSORS", original)
+					} else {
+						_ = os.Unsetenv("XUI_DISABLE_SPONSORS")
+					}
+				})
+			}
+			if got := IsSponsorsDisabled(); got != tt.want {
+				t.Errorf("IsSponsorsDisabled() = %t, want %t", got, tt.want)
+			}
+		})
+	}
+}
+
 func TestGetPortOverride(t *testing.T) {
 	tests := []struct {
 		name       string

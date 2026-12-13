@@ -104,6 +104,7 @@ func TestActiveSponsorsResolvesLogoAndSlots(t *testing.T) {
 
 func setupSponsorServer(t *testing.T, body string) *atomic.Int32 {
 	t.Helper()
+	t.Setenv("XUI_DISABLE_SPONSORS", "")
 	t.Setenv("XUI_DB_FOLDER", t.TempDir())
 	dbtest.InitDB(t, config.GetDBPath())
 
@@ -143,6 +144,61 @@ func setupSponsorServer(t *testing.T, body string) *atomic.Int32 {
 }
 
 var failSponsorList, failSponsorLogos atomic.Bool
+
+func TestGetSponsorsCanBeDisabled(t *testing.T) {
+	hits := setupSponsorServer(t, `{"sponsors":[{"id":"acme","slots":["page"],
+		"until":"2099-01-01T00:00:00Z","link":"https://acme.example/","logo":"acme.png"}]}`)
+	now := sponsorTestNow
+	originalSponsorNow := sponsorNow
+	t.Cleanup(func() { sponsorNow = originalSponsorNow })
+	sponsorNow = func() time.Time { return now }
+	svc := &PanelService{}
+
+	t.Setenv("XUI_DISABLE_SPONSORS", "true")
+	got, err := svc.GetSponsors()
+	if err != nil || got == nil || got.Sponsors == nil || len(got.Sponsors) != 0 {
+		t.Fatalf("disabled GetSponsors() = %+v, %v; want an empty sponsor list", got, err)
+	}
+	if n := hits.Load(); n != 0 {
+		t.Fatalf("remote hits while disabled = %d, want 0", n)
+	}
+	if _, _, err := svc.GetSponsorLogo("acme.png"); !errors.Is(err, ErrSponsorLogoUnknown) {
+		t.Fatalf("GetSponsorLogo while disabled err = %v, want ErrSponsorLogoUnknown", err)
+	}
+	if n := hits.Load(); n != 0 {
+		t.Fatalf("remote hits after logo request while disabled = %d, want 0", n)
+	}
+
+	t.Setenv("XUI_DISABLE_SPONSORS", "")
+	got, err = svc.GetSponsors()
+	if err != nil || got == nil || len(got.Sponsors) != 1 {
+		t.Fatalf("GetSponsors() without flag = %+v, %v; want 1 sponsor", got, err)
+	}
+	if _, _, err := svc.GetSponsorLogo("acme.png"); err != nil {
+		t.Fatal(err)
+	}
+	if n := hits.Load(); n != 2 {
+		t.Fatalf("remote hits after loading sponsor and logo = %d, want 2", n)
+	}
+
+	t.Setenv("XUI_DISABLE_SPONSORS", "true")
+	got, err = svc.GetSponsors()
+	if err != nil || len(got.Sponsors) != 0 {
+		t.Fatalf("disabled GetSponsors() with cached list = %+v, %v; want empty list", got, err)
+	}
+	if _, _, err := svc.GetSponsorLogo("acme.png"); !errors.Is(err, ErrSponsorLogoUnknown) {
+		t.Fatalf("GetSponsorLogo with cached logo while disabled err = %v, want ErrSponsorLogoUnknown", err)
+	}
+	if n := hits.Load(); n != 2 {
+		t.Fatalf("remote hits after disabling cached sponsors = %d, want 2", n)
+	}
+
+	t.Setenv("XUI_DISABLE_SPONSORS", "false")
+	got, err = svc.GetSponsors()
+	if err != nil || got == nil || len(got.Sponsors) != 1 {
+		t.Fatalf("GetSponsors() with false flag = %+v, %v; want 1 sponsor", got, err)
+	}
+}
 
 func TestGetSponsorsKeepsLastListWhenRefreshFails(t *testing.T) {
 	hits := setupSponsorServer(t, `{"sponsors":[{"id":"acme","slots":["page"],
