@@ -7,6 +7,7 @@ COPY frontend/package.json frontend/package-lock.json ./
 RUN npm ci
 COPY frontend/ ./
 COPY internal/web/translation /src/internal/web/translation
+ARG X_UI_VERSION
 RUN npm run build
 
 # ========================================================
@@ -28,7 +29,13 @@ COPY --from=frontend /src/internal/web/dist ./internal/web/dist
 
 ENV CGO_ENABLED=1
 ENV CGO_CFLAGS="-D_LARGEFILE64_SOURCE"
-RUN go build -ldflags "-w -s" -o build/x-ui .
+ARG X_UI_VERSION
+RUN --mount=type=cache,target=/go/pkg/mod \
+    --mount=type=cache,target=/root/.cache/go-build \
+    if [ -n "$X_UI_VERSION" ]; then printf '%s' "$X_UI_VERSION" > internal/config/version; fi && \
+    go build -ldflags "-w -s" -o build/x-ui .
+# Local releases refresh latest Xray, mtg and geodata even on a cached rebuild.
+ARG X_UI_ASSET_REFRESH
 RUN ./DockerInit.sh "$TARGETARCH" "$TARGETVARIANT"
 
 # ========================================================

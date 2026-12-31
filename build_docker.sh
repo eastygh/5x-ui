@@ -1,173 +1,114 @@
 #!/usr/bin/env bash
-#
-# build_docker.sh — Build and push 3x-ui Docker image (amd64) to GHCR.
-#
-# Prerequisites:
-#   docker, git, bash
-#
-# Usage:
-#   export GHCR_TOKEN="<github-personal-access-token>"
-#   ./build_docker.sh              # uses version from config/version, tags :latest + :v3.2.8
-#   ./build_docker.sh v3.3.0       # explicit version tag, baked into the panel UI version
-#   ./build_docker.sh v3.12.0-mod  # same, with a suffix kept in the UI version
-#   ./build_docker.sh dev          # tag as :dev (no :latest update)
-#
-# Credentials can come from three sources (checked in order):
-#   1. .env file in the repo root     (e.g. GHCR_TOKEN=...)
-#   2. Exported environment variable
-#   3. GITHUB_TOKEN env var           (the variable used in GitHub Actions)
-#   The token must have write:packages scope.
-#
-#   Classic PAT:  https://github.com/settings/tokens  → write:packages
-#   Fine-grained: https://github.com/settings/tokens?type=beta
-#                 → Repository access: this repo
-#                 → Permissions: Write packages
-#
-# Username:
-#   Auto-detected from:
-#     1. GHCR_USERNAME env var
-#     2. gh CLI        (gh auth status 2>&1)
-#     3. git config    (git config github.user)
-#     4. Falls back to asking interactively.
-
+# Local release helper for ghcr.io/eastygh/5x-ui. Compatible with macOS Bash 3.2.
+set +x
 set -euo pipefail
 
-# ---- Config -----------------------------------------------------------
-IMAGE="ghcr.io/eastygh/5x-ui"
-PLATFORM="linux/amd64"
-SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-VERSION_FILE="$SCRIPT_DIR/internal/config/version"
-ENV_FILE="$SCRIPT_DIR/.env"
+usage() {
+  cat <<'HELP'
+Usage: ./build_docker.sh [--no-push] [suffix | vX.Y.Z[-suffix] | dev]
+  ./build_docker.sh                  Build and push v<panel version>-mod and latest
+  ./build_docker.sh -mod2            Use a different suffix (mod2 also works)
+  ./build_docker.sh v3.13.5-mod2     Specify the complete release tag
+  ./build_docker.sh dev              Build and push dev only
+  ./build_docker.sh --no-push        Build and check locally, without login or latest
 
-# ---- Load .env ---------------------------------------------------------
-if [[ -f "$ENV_FILE" ]]; then
-  set -a
-  # shellcheck disable=SC1090
-  source "$ENV_FILE"
-  set +a
-  echo "[dotenv] Loaded $ENV_FILE"
-fi
-
-# ---- Version ----------------------------------------------------------
-if [[ $# -ge 1 ]]; then
-  TAG="$1"
-else
-  TAG="v$(<"$VERSION_FILE")"
-fi
-
-# Bake the release version into the panel binary: the UI reads it from
-# internal/config/version, embedded at compile time inside the docker build.
-# Only a vX.Y.Z tag, with an optional -suffix (e.g. v3.12.0-mod), touches the
-# file; the previous content is restored on exit so the tree stays clean.
-VERSION_FILE_BACKUP=""
-if [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9][A-Za-z0-9.-]*)?$ ]]; then
-  VERSION_FILE_BACKUP="$(<"$VERSION_FILE")"
-  printf '%s' "${TAG#v}" > "$VERSION_FILE"
-  restore_version_file() {
-    printf '%s' "$VERSION_FILE_BACKUP" > "$VERSION_FILE"
-  }
-  # EXIT alone misses SIGINT/SIGTERM (e.g. Ctrl+C during docker build), which
-  # would leave the tree holding the release version.
-  trap restore_version_file EXIT
-  trap 'restore_version_file; exit 130' INT TERM
-  echo "[version] $VERSION_FILE set to ${TAG#v} for this build"
-fi
-
-# ---- Token ------------------------------------------------------------
-TOKEN="${GHCR_TOKEN:-${GITHUB_TOKEN:-}}"
-if [[ -z "$TOKEN" ]]; then
-  echo "ERROR: GHCR_TOKEN (or GITHUB_TOKEN) env var is not set."
-  echo ""
-  echo "Usage:"
-  echo "  export GHCR_TOKEN=\"<your-github-token>\""
-  echo "  $0 [tag]"
-  echo ""
-  echo "Create a token at: https://github.com/settings/tokens"
-  echo "Required scope: write:packages"
-  exit 1
-fi
-
-# ---- Username ---------------------------------------------------------
-detect_username() {
-  if [[ -n "${GHCR_USERNAME:-}" ]]; then
-    echo "$GHCR_USERNAME"
-    return
-  fi
-  # Try gh CLI
-  if command -v gh &>/dev/null; then
-    local u
-    u="$(gh auth status 2>&1 | grep -oE 'Logged in to github.com as [^ ]+' | awk '{print $NF}' || true)"
-    if [[ -n "$u" ]]; then
-      echo "$u"
-      return
-    fi
-  fi
-  # Try git config
-  local u
-  u="$(git config github.user 2>/dev/null || true)"
-  if [[ -n "$u" ]]; then
-    echo "$u"
-    return
-  fi
-  # Try git remote
-  u="$(git config remote.origin.url 2>/dev/null | sed -nE 's|.*[:/]([^/]+)/[^/]+$|\1|p' || true)"
-  if [[ -n "$u" ]]; then
-    echo "$u"
-    return
-  fi
-  echo ""
+For push, set GHCR_USERNAME and GHCR_TOKEN (write:packages) in the repository
+.env or environment. GITHUB_TOKEN is also accepted. Local .env takes priority.
+HELP
 }
 
-USERNAME="$(detect_username)"
-if [[ -z "$USERNAME" ]]; then
-  read -r -p "GitHub username: " USERNAME
+fail() { printf 'Error: %s\n' "$*" >&2; exit 1; }
+
+cd "$(dirname "${BASH_SOURCE[0]}")"
+image=ghcr.io/eastygh/5x-ui
+platform=linux/amd64
+push=true
+selection=
+for arg in "$@"; do
+  case "$arg" in
+    --help|-h) usage; exit 0 ;;
+    --no-push) push=false ;;
+    --*|''|-) fail "Invalid argument. See --help." ;;
+    *) [[ -z "$selection" ]] || fail "Specify only one tag or suffix."
+       selection=$arg ;;
+  esac
+done
+
+base=$(<internal/config/version)
+release='^v[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9][A-Za-z0-9.-]*)?$'
+[[ v$base =~ $release ]] || fail "Invalid internal/config/version"
+case "$selection" in
+  '') tag="v${base%%-*}-mod" ;;
+  dev) tag=dev ;;
+  v[0-9]*) tag=$selection ;;
+  latest) fail "latest is assigned automatically" ;;
+  *) tag="v${base%%-*}-${selection#-}" ;;
+esac
+version=$base
+if [[ $tag != dev ]]; then
+  [[ $tag =~ $release && ${#tag} -le 128 ]] || fail "Invalid release tag or suffix"
+  version=${tag#v}
 fi
-if [[ -z "$USERNAME" ]]; then
-  echo "ERROR: could not determine GitHub username."
-  exit 1
+
+# Read only literal credentials. Never execute .env or export it to the build.
+dotenv() {
+  [[ -f .env ]] || return 0
+  awk -v key="$1" '
+    { sub(/^[[:space:]]*/, ""); sub(/^export[[:space:]]+/, "") }
+    $0 ~ "^" key "[[:space:]]*=" {
+      sub(/^[^=]*=[[:space:]]*/, "")
+      sub(/[[:space:]]+#.*/, "")
+      sub(/[[:space:]]*$/, "")
+      q = substr($0, 1, 1)
+      if ((q == "\"" || q == "\047") && substr($0, length($0)) == q)
+        $0 = substr($0, 2, length($0)-2)
+      value = $0
+    }
+    END { print value }
+  ' .env
+}
+
+if $push; then
+  token=$(dotenv GHCR_TOKEN)
+  [[ -n $token ]] || token=$(dotenv GITHUB_TOKEN)
+  token=${token:-${GHCR_TOKEN:-${GITHUB_TOKEN:-}}}
+  [[ -n $token ]] || fail "Set GHCR_TOKEN in .env or the environment"
+  username=$(dotenv GHCR_USERNAME)
+  username=${username:-${GHCR_USERNAME:-eastygh}}
+  [[ $username =~ ^[A-Za-z0-9-]+$ ]] || fail "Invalid GHCR_USERNAME"
 fi
+unset GHCR_TOKEN GITHUB_TOKEN
 
-# ---- Build ------------------------------------------------------------
-echo "=============================================="
-echo " 5X-UI Docker Build & Push (GHCR)"
-echo "=============================================="
-echo " Image:    $IMAGE"
-echo " Tag:      $TAG"
-echo " Platform: $PLATFORM"
-echo " User:     $USERNAME"
-echo "=============================================="
-echo ""
+printf 'Building %s:%s (%s)\n' "$image" "$tag" "$platform"
+docker buildx build --load --platform "$platform" --progress=plain \
+  --build-arg "X_UI_ASSET_REFRESH=$(date +%s)" \
+  --build-arg "X_UI_VERSION=$version" --tag "$image:$tag" .
+actual=$(docker run --rm --network none --platform "$platform" \
+  --entrypoint /app/x-ui "$image:$tag" -v)
+[[ $actual == "$version" ]] || fail "Panel reports '$actual', expected '$version'"
+printf 'Verified panel version %s\n' "$actual"
+$push || exit 0
 
-cd "$SCRIPT_DIR"
-
-echo "[1/3] Logging into ghcr.io ..."
-echo "$TOKEN" | docker login ghcr.io -u "$USERNAME" --password-stdin
-echo ""
-
-echo "[2/3] Building image (platform: $PLATFORM) ..."
-BUILD_TAGS=("--tag" "$IMAGE:$TAG")
-if [[ "$TAG" != "dev" ]]; then
-  BUILD_TAGS+=("--tag" "$IMAGE:latest")
+# Isolate registry credentials from Docker Desktop's saved logins. Use the same
+# daemon as the build, including non-default contexts such as desktop-linux.
+context=$(docker context show)
+authdir=$(mktemp -d)
+trap 'rm -rf "$authdir"' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+contexts=${DOCKER_CONFIG:-$HOME/.docker}/contexts
+if [[ -d $contexts ]]; then
+  ln -s "$contexts" "$authdir/contexts"
 fi
-docker build \
-  --progress=plain \
-  --platform "$PLATFORM" \
-  "${BUILD_TAGS[@]}" \
-  .
-echo ""
-
-echo "[3/3] Pushing image ..."
-docker push "$IMAGE:$TAG"
-if [[ "$TAG" != "dev" ]]; then
-  docker push "$IMAGE:latest"
+auth=$(printf '%s:%s' "$username" "$token" | base64 | tr -d '\r\n')
+printf '{"auths":{"ghcr.io":{"auth":"%s"}}}\n' "$auth" > "$authdir/config.json"
+unset auth token
+push_tag() {
+  docker --config "$authdir" --context "$context" push "$image:$1"
+}
+push_tag "$tag"
+if [[ $tag != dev ]]; then
+  docker tag "$image:$tag" "$image:latest"
+  push_tag latest
 fi
-echo ""
-
-echo "=============================================="
-echo " Done: $IMAGE:$TAG"
-if [[ "$TAG" != "dev" ]]; then
-  echo "       $IMAGE:latest"
-fi
-echo "=============================================="
-echo ""
-echo "Pull it: docker pull $IMAGE:$TAG"
+printf 'Published %s:%s\n' "$image" "$tag"

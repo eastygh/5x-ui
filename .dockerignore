@@ -8,3 +8,10 @@ pgdata
 x-ui/
 *.db
 *.dump
+
+# Local credentials and developer-only files
+**/.env
+**/.env.*
+.idea
+xray-builds
+dev-and-release.md

@@ -9,6 +9,7 @@ on:
       - main
     tags:
       - "v*.*.*"
+      - "!v*.*.*-mod*" # Custom images are published locally by build_docker.sh
     paths:
       - "**.go"
       - "go.mod"
