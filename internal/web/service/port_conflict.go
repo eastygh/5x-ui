@@ -139,8 +139,10 @@ func amneziawgKernelModeSettings(raw string) bool {
 	return settings.Server.KernelMode
 }
 
+// streamV6Only folds case as the core's JSON decoding does: the inbound form saves
+// the key as "V6Only".
 func streamV6Only(streamSettings string) bool {
-	if !strings.Contains(streamSettings, "v6only") {
+	if !containsFoldASCII(streamSettings, "v6only") {
 		return false
 	}
 	var stream struct {
@@ -150,6 +152,14 @@ func streamV6Only(streamSettings string) bool {
 	}
 	_ = json.Unmarshal([]byte(streamSettings), &stream)
 	return stream.Sockopt.V6Only
+}
+
+// sharedTransports are the transports on which two inbounds would bind the same socket.
+func sharedTransports(a, b *model.Inbound) transportBits {
+	if a.Port != b.Port || !listenOverlaps(inboundBindAddr(a), inboundBindAddr(b)) {
+		return 0
+	}
+	return inboundTransports(a.Protocol, a.StreamSettings, a.Settings) & inboundTransports(b.Protocol, b.StreamSettings, b.Settings)
 }
 
 func listenOverlaps(a, b bindAddr) bool {
@@ -261,10 +271,11 @@ const defaultXrayAPIPort = 62789
 // reservedAPIPort returns the port of the internal Xray API inbound declared
 // in the config template, falling back to defaultXrayAPIPort.
 func reservedAPIPort() int {
-	tmpl, err := (&SettingService{}).GetXrayConfigTemplate()
-	if err != nil || tmpl == "" {
-		return defaultXrayAPIPort
-	}
+	tmpl, _ := (&SettingService{}).GetXrayConfigTemplate()
+	return templateAPIPort(tmpl)
+}
+
+func templateAPIPort(tmpl string) int {
 	var parsed struct {
 		Inbounds []struct {
 			Port int    `json:"port"`
@@ -336,7 +347,7 @@ func checkPortConflictTx(db *gorm.DB, inbound *model.Inbound, ignoreId int) (*po
 		if conflict != nil {
 			return conflict, nil
 		}
-		conflict, err = checkTuicSocksConflict(db, inbound, ignoreId, newBits)
+		conflict, err = checkTuicRelayConflict(db, inbound, ignoreId, newBits)
 		if err != nil {
 			return nil, err
 		}
@@ -378,17 +389,17 @@ func checkPortConflictTx(db *gorm.DB, inbound *model.Inbound, ignoreId int) (*po
 		return forwardedBy, nil
 	}
 	if inbound.NodeID == nil && inbound.Protocol == model.TUIC && ignoreId > 0 {
-		if self := tuicSocksSelfConflict(inbound, ignoreId); self != "" {
+		if self := tuicRelaySelfConflict(inbound, ignoreId); self != "" {
 			return nil, common.NewError(self)
 		}
-		conflict, err := checkTuicSocksRelayCollision(db, ignoreId)
+		conflict, err := checkTuicRelayCollision(db, ignoreId)
 		if err != nil {
 			return nil, err
 		}
 		if conflict != nil {
 			return conflict, nil
 		}
-		conflict, err = checkTuicSocksReverseConflict(db, ignoreId)
+		conflict, err = checkTuicRelayReverseConflict(db, ignoreId)
 		if err != nil {
 			return nil, err
 		}
@@ -402,19 +413,19 @@ func checkPortConflictTx(db *gorm.DB, inbound *model.Inbound, ignoreId int) (*po
 	if ignoreId > 0 {
 		q = q.Where("id != ?", ignoreId)
 	}
-	if err := q.Find(&candidates).Error; err != nil {
+	if err := q.Find(&candidates).Error; err != nil || len(candidates) == 0 {
+		return nil, err
+	}
+	onServer, err := inboundsOnServer(db, inbound.NodeID, ignoreId)
+	if err != nil {
 		return nil, err
 	}
 
 	for _, c := range candidates {
-		if !sameNode(c.NodeID, inbound.NodeID) {
+		if !onServer(c) {
 			continue
 		}
-		if !listenOverlaps(inboundBindAddr(c), inboundBindAddr(inbound)) {
-			continue
-		}
-		existingBits := inboundTransports(c.Protocol, c.StreamSettings, c.Settings)
-		shared := existingBits & newBits
+		shared := sharedTransports(c, inbound)
 		if shared == 0 {
 			continue
 		}
@@ -438,11 +449,15 @@ func amneziawgForwardedPortOwner(db *gorm.DB, inbound *model.Inbound, ignoreId i
 	if ignoreId > 0 {
 		q = q.Where("id != ?", ignoreId)
 	}
-	if err := q.Find(&rows).Error; err != nil {
+	if err := q.Find(&rows).Error; err != nil || len(rows) == 0 {
+		return nil, err
+	}
+	onServer, err := inboundsOnServer(db, inbound.NodeID, ignoreId)
+	if err != nil {
 		return nil, err
 	}
 	for _, row := range rows {
-		if !sameNode(row.NodeID, inbound.NodeID) {
+		if !onServer(row) {
 			continue
 		}
 		if amneziawgKernelMode(row) {
@@ -588,7 +603,7 @@ func relayPortForwardOwner(db *gorm.DB, relayPort, id int) (*portConflictDetail,
 	return owner, nil
 }
 
-func checkTuicSocksConflict(db *gorm.DB, inbound *model.Inbound, ignoreId int, newBits transportBits) (*portConflictDetail, error) {
+func checkTuicRelayConflict(db *gorm.DB, inbound *model.Inbound, ignoreId int, newBits transportBits) (*portConflictDetail, error) {
 	var candidates []*model.Inbound
 	q := db.Model(model.Inbound{}).Where("protocol = ? AND node_id IS NULL", model.TUIC)
 	if ignoreId > 0 {
@@ -601,7 +616,7 @@ func checkTuicSocksConflict(db *gorm.DB, inbound *model.Inbound, ignoreId int, n
 		if _, ok := tuic.InstanceFromInbound(c); !ok {
 			continue
 		}
-		if tuic.SOCKSPortForInbound(c.Id) != inbound.Port {
+		if tuic.RelayPortForInbound(c.Id) != inbound.Port {
 			continue
 		}
 		return &portConflictDetail{
@@ -616,8 +631,8 @@ func checkTuicSocksConflict(db *gorm.DB, inbound *model.Inbound, ignoreId int, n
 	return nil, nil
 }
 
-func checkTuicSocksRelayCollision(db *gorm.DB, id int) (*portConflictDetail, error) {
-	relayPort := tuic.SOCKSPortForInbound(id)
+func checkTuicRelayCollision(db *gorm.DB, id int) (*portConflictDetail, error) {
+	relayPort := tuic.RelayPortForInbound(id)
 	var candidates []*model.Inbound
 	if err := db.Model(model.Inbound{}).
 		Where("protocol = ? AND node_id IS NULL AND id != ?", model.TUIC, id).
@@ -625,7 +640,7 @@ func checkTuicSocksRelayCollision(db *gorm.DB, id int) (*portConflictDetail, err
 		return nil, err
 	}
 	for _, c := range candidates {
-		if tuic.SOCKSPortForInbound(c.Id) != relayPort {
+		if tuic.RelayPortForInbound(c.Id) != relayPort {
 			continue
 		}
 		return &portConflictDetail{
@@ -641,20 +656,20 @@ func checkTuicSocksRelayCollision(db *gorm.DB, id int) (*portConflictDetail, err
 	return nil, nil
 }
 
-func tuicSocksSelfConflict(inbound *model.Inbound, id int) string {
+func tuicRelaySelfConflict(inbound *model.Inbound, id int) string {
 	if id <= 0 || inbound.NodeID != nil || !listenOverlaps(loopbackBind, inboundBindAddr(inbound)) {
 		return ""
 	}
-	relayPort := tuic.SOCKSPortForInbound(id)
+	relayPort := tuic.RelayPortForInbound(id)
 	if inbound.Port != relayPort {
 		return ""
 	}
-	return fmt.Sprintf("TUIC port %d is inbound #%d's own SOCKS5 relay port on 127.0.0.1; choose a different TUIC port",
+	return fmt.Sprintf("TUIC port %d is inbound #%d's own internal relay port on 127.0.0.1; choose a different TUIC port",
 		relayPort, id)
 }
 
-func checkTuicSocksReverseConflict(db *gorm.DB, id int) (*portConflictDetail, error) {
-	relayPort := tuic.SOCKSPortForInbound(id)
+func checkTuicRelayReverseConflict(db *gorm.DB, id int) (*portConflictDetail, error) {
+	relayPort := tuic.RelayPortForInbound(id)
 	var candidates []*model.Inbound
 	if err := db.Model(model.Inbound{}).
 		Where("port = ? AND node_id IS NULL AND id != ?", relayPort, id).
@@ -676,16 +691,6 @@ func checkTuicSocksReverseConflict(db *gorm.DB, id int) (*portConflictDetail, er
 		}, nil
 	}
 	return relayPortForwardOwner(db, relayPort, id)
-}
-
-func sameNode(a, b *int) bool {
-	if a == nil && b == nil {
-		return true
-	}
-	if a == nil || b == nil {
-		return false
-	}
-	return *a == *b
 }
 
 func baseInboundTag(port int) string {
@@ -711,7 +716,7 @@ func nodeTagPrefix(nodeID *int) string {
 	if nodeID == nil {
 		return ""
 	}
-	return fmt.Sprintf("n%d-", *nodeID)
+	return model.NodeTagPrefix(*nodeID)
 }
 
 func composeInboundTag(port int, nodeID *int, bits transportBits) string {
@@ -738,7 +743,7 @@ func isAutoGeneratedTag(tag string, port int, nodeID *int, bits transportBits) b
 func (s *InboundService) generateInboundTag(inbound *model.Inbound, ignoreId int) (string, error) {
 	bits := inboundTransports(inbound.Protocol, inbound.StreamSettings, inbound.Settings)
 	candidate := composeInboundTag(inbound.Port, inbound.NodeID, bits)
-	exists, err := s.tagExists(candidate, ignoreId)
+	exists, err := s.tagExists(candidate, inbound.NodeID, ignoreId)
 	if err != nil {
 		return "", err
 	}
@@ -748,7 +753,7 @@ func (s *InboundService) generateInboundTag(inbound *model.Inbound, ignoreId int
 
 	for i := 2; i < 100; i++ {
 		c := fmt.Sprintf("%s-%d", candidate, i)
-		exists, err = s.tagExists(c, ignoreId)
+		exists, err = s.tagExists(c, inbound.NodeID, ignoreId)
 		if err != nil {
 			return "", err
 		}
@@ -761,7 +766,7 @@ func (s *InboundService) generateInboundTag(inbound *model.Inbound, ignoreId int
 
 func (s *InboundService) resolveInboundTag(inbound *model.Inbound, ignoreId int) (string, error) {
 	if inbound.Tag != "" {
-		taken, err := s.tagExists(inbound.Tag, ignoreId)
+		taken, err := s.tagExists(inbound.Tag, inbound.NodeID, ignoreId)
 		if err != nil {
 			return "", err
 		}
@@ -772,7 +777,8 @@ func (s *InboundService) resolveInboundTag(inbound *model.Inbound, ignoreId int)
 	return s.generateInboundTag(inbound, ignoreId)
 }
 
-func (s *InboundService) tagExists(tag string, ignoreId int) (bool, error) {
+// tagExists looks for tag here and, when an inbound of a node takes it, for the tag a push asks for there.
+func (s *InboundService) tagExists(tag string, nodeID *int, ignoreId int) (bool, error) {
 	reserved, err := templateInboundTags()
 	if err != nil {
 		return false, err
@@ -782,6 +788,18 @@ func (s *InboundService) tagExists(tag string, ignoreId int) (bool, error) {
 	}
 	db := database.GetDB()
 	q := db.Model(model.Inbound{}).Where("tag = ?", tag)
+	var kept int64
+	if err := db.Model(model.Inbound{}).Where("id = ? AND tag = ?", ignoreId, tag).Count(&kept).Error; err != nil {
+		return false, err
+	}
+	if nodeID != nil && kept == 0 {
+		prefix := nodeTagPrefix(nodeID)
+		onNode := []string{prefix + strings.TrimPrefix(tag, prefix)}
+		if plain := strings.TrimPrefix(tag, prefix); !strings.HasPrefix(plain, prefix) {
+			onNode = append(onNode, plain)
+		}
+		q = db.Model(model.Inbound{}).Where("tag = ? OR node_id = ? AND tag IN ?", tag, *nodeID, onNode)
+	}
 	if ignoreId > 0 {
 		q = q.Where("id != ?", ignoreId)
 	}
